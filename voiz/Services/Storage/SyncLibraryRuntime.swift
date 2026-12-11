@@ -74,6 +74,44 @@ final class LocalLibraryRuntime: ObservableObject {
     func selectLocalLibrary() async { await select(nil) }
     func selectLibrary(id: UUID) async { await select(id) }
     func browseArchive(_ id: UUID) async { await select(id) }
+
+    func createRestoredLocalLibrary(
+        id: UUID = UUID(),
+        bypassingTracker: Bool = false,
+        populate: ((URL) throws -> Void)? = nil
+    ) throws -> SyncLibraryContext {
+        guard let registry else { throw SyncLibraryRegistryError.corruptRegistry }
+        if !bypassingTracker {
+            guard !VoizWorkTracker.shared.hasActiveWork else { throw SyncLibraryRegistryError.activeWork }
+        }
+        let created = try registry.createRestoredLocalLibrary(id: id, hasActiveWork: false, populate: populate)
+        availableLibraries = try registry.libraryDescriptors()
+        return created
+    }
+
+    func reloadAfterRestore(selectingLibraryID: UUID? = nil, bypassingTracker: Bool = false) throws {
+        if !bypassingTracker {
+            guard !VoizWorkTracker.shared.hasActiveWork else { throw SyncLibraryRegistryError.activeWork }
+        }
+        meetingWorkspaces.removeAll()
+        let target: SyncLibraryContext
+        if let registry {
+            if let selectingLibraryID {
+                target = try registry.selectArchivedLibrary(id: selectingLibraryID, hasActiveWork: false)
+            } else {
+                target = try registry.currentLocalLibrary()
+            }
+            availableLibraries = try registry.libraryDescriptors()
+        } else if let current = context {
+            target = current
+        } else {
+            throw SyncLocalChangeWriterError.wrongContext
+        }
+        try open(target)
+        revision = UUID()
+        NotificationCenter.default.post(name: .voizSyncRemoteApplied, object: target.libraryID)
+        NotificationCenter.default.post(name: .voizBackupRestored, object: target.libraryID)
+    }
     private func select(_ id: UUID?) async {
         guard let registry else { return }
         guard !VoizWorkTracker.shared.hasActiveWork else {

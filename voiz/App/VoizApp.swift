@@ -284,6 +284,7 @@ private struct VoizRootView: View {
         .task(id: profileStore.needsOnboarding) {
             guard !profileStore.needsOnboarding else { return }
             localLibrary.start()
+            CloudBackupCoordinator.shared.startSchedulerIfNeeded()
             runtime.activate(libraryRevision: localLibrary.revision)
         }
         .onChange(of: localLibrary.revision) { _, revision in

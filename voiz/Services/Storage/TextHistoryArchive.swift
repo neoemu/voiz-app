@@ -139,9 +139,45 @@ final class TextHistoryArchive<Entry: Codable & Identifiable> where Entry.ID == 
         try transaction { try execute("DELETE FROM text_history WHERE kind=? AND id=?", texts: [kind, id.uuidString.lowercased()]) }
     }
 
-    private func decode(_ statement: OpaquePointer) throws -> Entry {
-        let length = Int(sqlite3_column_bytes(statement, 0))
-        guard length > 0, let pointer = sqlite3_column_blob(statement, 0) else { throw TextHistoryArchiveError.corruptRecord }
+    func allRecordsIncludingHidden() throws -> [(entry: Entry, timestampMs: Int64, hidden: Bool)] {
+        let statement = try prepare("SELECT timestamp_ms, hidden, payload FROM text_history WHERE kind=? ORDER BY id", texts: [kind])
+        defer { sqlite3_finalize(statement) }
+        var records: [(entry: Entry, timestampMs: Int64, hidden: Bool)] = []
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return records }
+            guard code == SQLITE_ROW else { throw TextHistoryArchiveError.database(code) }
+            let timestampMs = sqlite3_column_int64(statement, 0)
+            let hidden = sqlite3_column_int64(statement, 1) != 0
+            records.append((entry: try decode(statement, column: 2), timestampMs: timestampMs, hidden: hidden))
+        }
+    }
+
+    func restoreRecord(_ entry: Entry, timestampMs: Int64, hidden: Bool) throws {
+        let data = try encoder.encode(entry)
+        try transaction {
+            let sql = """
+            INSERT INTO text_history(kind,id,timestamp_ms,payload,hidden) VALUES(?,?,?,?,?)
+            ON CONFLICT(kind,id) DO UPDATE SET
+                timestamp_ms=excluded.timestamp_ms,
+                payload=excluded.payload,
+                hidden=excluded.hidden
+            """
+            let statement = try prepare(sql, texts: [kind, entry.id.uuidString.lowercased()])
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_int64(statement, 3, timestampMs)
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            let bind = data.withUnsafeBytes { sqlite3_bind_blob(statement, 4, $0.baseAddress, Int32($0.count), transient) }
+            guard bind == SQLITE_OK else { throw TextHistoryArchiveError.database(bind) }
+            sqlite3_bind_int64(statement, 5, hidden ? 1 : 0)
+            let code = sqlite3_step(statement)
+            guard code == SQLITE_DONE else { throw TextHistoryArchiveError.database(code) }
+        }
+    }
+
+    private func decode(_ statement: OpaquePointer, column: Int32 = 0) throws -> Entry {
+        let length = Int(sqlite3_column_bytes(statement, column))
+        guard length > 0, let pointer = sqlite3_column_blob(statement, column) else { throw TextHistoryArchiveError.corruptRecord }
         do { return try decoder.decode(Entry.self, from: Data(bytes: pointer, count: length)) }
         catch { throw TextHistoryArchiveError.corruptRecord }
     }

@@ -36,6 +36,7 @@ struct VoizSettingsView: View {
                 MCPSettingsGroupView()
                 notionGroup
                 GranolaImportSettingsGroup(store: meetingStore)
+                CloudBackupSettingsGroupView()
                 aiGroup
                 permissionsGroup
                 aboutGroup

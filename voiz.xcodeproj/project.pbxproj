@@ -132,6 +132,19 @@
 				Transcription/Dictation/RecordingSampleBuffer.swift,
 				Transcription/Language/AppleVocabularyFusion.swift,
 				Transcription/Meeting/MeetingTranscription.swift,
+				Models/Backup/CloudBackupModels.swift,
+				Models/Backup/BackupCronExpression.swift,
+				Services/Backup/CloudBackupCredentialsStore.swift,
+				Services/Backup/CloudBackupConfigurationStore.swift,
+				Services/Backup/CloudBackupOAuthSession.swift,
+				Services/Backup/Providers/CloudBackupTransport.swift,
+				Services/Backup/Providers/AWSSigV4Signer.swift,
+				Services/Backup/Providers/S3CompatibleBackupProvider.swift,
+				Services/Backup/Providers/DropboxBackupProvider.swift,
+				Services/Backup/Providers/GoogleDriveBackupProvider.swift,
+				Services/Backup/VoizLibrarySnapshotBuilder.swift,
+				Services/Backup/VoizLibraryRestoreEngine.swift,
+				Services/Backup/CloudBackupCoordinator.swift,
 			);
 			target = 7E5100012F1100000000A001 /* voizTests */;
 		};

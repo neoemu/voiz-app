@@ -206,6 +206,34 @@ final class SyncLibraryRegistry {
         return try context(for: Record(id: id, owner: nil, root: root, generation: nil), networkActive: false)
     }
 
+    func createRestoredLocalLibrary(
+        id: UUID = UUID(),
+        hasActiveWork: Bool,
+        populate: ((URL) throws -> Void)? = nil
+    ) throws -> SyncLibraryContext {
+        guard !hasActiveWork else { throw SyncLibraryRegistryError.activeWork }
+        let existing = try records()
+        guard !existing.contains(where: { $0.id == id }) else {
+            throw SyncLibraryRegistryError.corruptRegistry
+        }
+        let root = baseURL.appendingPathComponent("libraries", isDirectory: true)
+            .appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
+        try SyncDurableBlobStore.createDirectoryDurably(root)
+        do {
+            try populate?(root)
+        } catch {
+            try? FileManager.default.removeItem(at: root)
+            throw error
+        }
+        if !localOnly { _ = try deactivate(hasActiveWork: false) }
+        try transaction {
+            try execute("INSERT INTO libraries(id,owner,root,generation) VALUES(?,NULL,?,NULL)", [id.uuidString.lowercased(), root.path])
+            try setMetadata("active_library_id", id.uuidString.lowercased())
+            if !localOnly { try setMetadata("network_active", "0") }
+        }
+        return try context(for: Record(id: id, owner: nil, root: root, generation: nil), networkActive: false)
+    }
+
     private struct Record {
         let id: UUID
         let owner: String?
