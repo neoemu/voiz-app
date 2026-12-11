@@ -2,15 +2,15 @@ import Foundation
 import CoreFoundation
 
 /// Resposta independente do transporte. O listener HTTP só precisa traduzir status/body em bytes.
-nonisolated struct MCPProtocolResponse: Sendable {
-    let statusCode: Int
-    let body: Data?
+public nonisolated struct MCPProtocolResponse: Sendable {
+    public let statusCode: Int
+    public let body: Data?
 
-    static let accepted = MCPProtocolResponse(statusCode: 202, body: nil)
+    public static let accepted = MCPProtocolResponse(statusCode: 202, body: nil)
 }
 
 /// Identificador JSON-RPC Sendable para cruzar entre preflight e o MainActor.
-nonisolated enum MCPRequestID: Sendable, Equatable {
+public nonisolated enum MCPRequestID: Sendable, Equatable {
     case string(String)
     case int64(Int64)
     case uint64(UInt64)
@@ -18,14 +18,14 @@ nonisolated enum MCPRequestID: Sendable, Equatable {
     case double(Double)
     case null
 
-    init(any raw: Any) {
+    public init(any raw: Any) {
         if let str = raw as? String {
             self = .string(str)
         } else if let decimal = raw as? NSDecimalNumber {
             let value = decimal.decimalValue
             self = value.isNaN ? .null : .decimal(value)
         } else if let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() {
-            if CFGetTypeID(num) == CFNumberGetTypeID(), !CFNumberIsFloatType(num) {
+            if CFGetTypeID(num) == CFNumberGetTypeID(), !Self.isFloatingPoint(num) {
                 if num.compare(NSNumber(value: Int64.max)) == .orderedDescending {
                     self = .uint64(num.uint64Value)
                 } else {
@@ -40,7 +40,18 @@ nonisolated enum MCPRequestID: Sendable, Equatable {
         }
     }
 
-    var jsonValue: Any {
+    /// `CFNumberIsFloatType` exige o bridge toll-free do Darwin. No Linux (servidor de backup) o
+    /// `NSNumber` vindo do `JSONSerialization` informa o tipo pelo `objCType`.
+    private static func isFloatingPoint(_ number: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        return CFNumberIsFloatType(number)
+        #else
+        let type = String(cString: number.objCType)
+        return type == "d" || type == "f"
+        #endif
+    }
+
+    public var jsonValue: Any {
         switch self {
         case .string(let value): return value
         case .int64(let value): return NSNumber(value: value)
@@ -52,7 +63,7 @@ nonisolated enum MCPRequestID: Sendable, Equatable {
     }
 }
 
-nonisolated enum MCPParticipantWriteRequest: Sendable, Equatable {
+public nonisolated enum MCPParticipantWriteRequest: Sendable, Equatable {
     case updateMeetingParticipants(
         id: MCPRequestID,
         meetingID: UUID,
@@ -65,7 +76,7 @@ nonisolated enum MCPParticipantWriteRequest: Sendable, Equatable {
         expectedParticipants: [String]
     )
 
-    var requestID: MCPRequestID {
+    public var requestID: MCPRequestID {
         switch self {
         case .updateMeetingParticipants(let id, _, _, _): return id
         case .updateFolderParticipants(let id, _, _): return id
@@ -75,7 +86,7 @@ nonisolated enum MCPParticipantWriteRequest: Sendable, Equatable {
 
 /// Resultado da fase barata do protocolo. Handshake, ping, catálogo e erros são resolvidos sem
 /// tocar no histórico; só uma chamada reconhecida de tool pede a captura allowlisted ou escrita.
-nonisolated enum MCPProtocolPreflight: Sendable {
+public nonisolated enum MCPProtocolPreflight: Sendable {
     case response(MCPProtocolResponse)
     case requiresMeetingSnapshot
     case requiresParticipantWrite(MCPParticipantWriteRequest)
@@ -83,7 +94,7 @@ nonisolated enum MCPProtocolPreflight: Sendable {
 
 /// Snapshot imutável da fonte viva usada pela UI. Cada request enxerga uma versão coerente dos
 /// arrays, mesmo que o pós-processamento publique outra reunião logo depois.
-nonisolated struct MCPMeetingSnapshot: Sendable {
+public nonisolated struct MCPMeetingSnapshot: Sendable {
     struct Folder: Sendable {
         let id: UUID
         let name: String
@@ -250,244 +261,16 @@ nonisolated struct MCPMeetingSnapshot: Sendable {
     let folders: [Folder]
     let knownPeople: [MeetingKnownPerson]
 
-    private init(mappedSessions: [Session], mappedFolders: [Folder], knownPeople: [MeetingKnownPerson]) {
+    init(mappedSessions: [Session], mappedFolders: [Folder], knownPeople: [MeetingKnownPerson]) {
         sessions = mappedSessions
         folders = mappedFolders
         self.knownPeople = knownPeople
     }
 
-    static let empty = MCPMeetingSnapshot(mappedSessions: [], mappedFolders: [], knownPeople: [])
+    public static let empty = MCPMeetingSnapshot(mappedSessions: [], mappedFolders: [], knownPeople: [])
 
-    /// A captura acontece no MainActor, onde vive o store. O snapshot resultante contém somente
-    /// DTOs Sendable em allowlist e pode ser pesquisado/serializado numa tarefa de utility.
-    @MainActor
-    init(sessions: [MeetingSession], folders: [MeetingFolder]) {
-        self.folders = folders.map {
-            Folder(
-                id: $0.id,
-                name: $0.name,
-                details: $0.details,
-                expectedParticipants: MeetingParticipantMemory.normalizeExpectedParticipants($0.expectedParticipants ?? [])
-            )
-        }
-        self.knownPeople = MeetingParticipantMemory.knownPeople(from: sessions, folders: folders, limit: nil)
-        self.sessions = sessions.map { session in
-            Session(
-                id: session.id,
-                title: session.title,
-                type: session.sessionType.rawValue,
-                startedAt: session.startedAt,
-                endedAt: session.endedAt,
-                duration: session.duration,
-                notes: session.notes,
-                speakers: session.speakers.map {
-                    Speaker(id: $0.id, name: $0.name, source: $0.source.rawValue)
-                },
-                turns: session.turns.map {
-                    Turn(
-                        id: $0.id,
-                        speakerID: $0.speakerId,
-                        speakerName: $0.speakerName,
-                        source: $0.source.rawValue,
-                        text: $0.text,
-                        startTime: $0.startTime,
-                        endTime: $0.endTime
-                    )
-                },
-                summary: session.summary.map { summary in
-                    Summary(
-                        title: summary.title,
-                        sections: summary.sections.map { section in
-                            let kind: SummarySection.Kind
-                            switch section.kind {
-                            case .paragraph: kind = .paragraph
-                            case .bullets: kind = .bullets
-                            case .actionItems: kind = .actionItems
-                            }
-                            return SummarySection(
-                                id: section.id,
-                                title: section.title,
-                                kind: kind,
-                                paragraph: section.paragraph,
-                                bullets: section.bullets,
-                                actionItems: section.actionItems.map {
-                                    ActionItem(
-                                        id: $0.id,
-                                        text: $0.text,
-                                        assignee: $0.assignee,
-                                        dueDate: $0.dueDate,
-                                        done: $0.done
-                                    )
-                                }
-                            )
-                        }
-                    )
-                },
-                chapters: (session.chapters ?? []).map {
-                    Chapter(id: $0.id, title: $0.title, startTime: $0.startTime)
-                },
-                talkTime: session.talkTimeStats.map {
-                    TalkTime(speakerName: $0.speakerName, seconds: $0.duration, fraction: $0.fraction)
-                },
-                folderID: session.folderId,
-                isProcessingCompleted: session.isProcessingCompleted,
-                expectedParticipants: MeetingParticipantMemory.normalizeExpectedParticipants(session.expectedParticipants ?? [])
-            )
-        }
-    }
+    public var meetingCount: Int { sessions.count }
 
-    /// Captura cooperativa para o servidor. Diferente do initializer síncrono usado em testes,
-    /// esta versão cede o MainActor durante históricos grandes e observa cancelamento. Assim uma
-    /// primeira consulta não congela a interface enquanto transforma a allowlist.
-    @MainActor
-    static func capture(
-        sessions: [MeetingSession],
-        folders: [MeetingFolder],
-        isCurrent: @MainActor () -> Bool = { true }
-    ) async throws -> MCPMeetingSnapshot {
-        func checkCaptureState() throws {
-            try Task.checkCancellation()
-            guard isCurrent() else { throw CancellationError() }
-        }
-
-        var mappedFolders: [Folder] = []
-        mappedFolders.reserveCapacity(folders.count)
-        for (index, folder) in folders.enumerated() {
-            if index.isMultiple(of: 128) {
-                try checkCaptureState()
-                await Task.yield()
-            }
-            mappedFolders.append(
-                Folder(
-                    id: folder.id,
-                    name: folder.name,
-                    details: folder.details,
-                    expectedParticipants: MeetingParticipantMemory.normalizeExpectedParticipants(folder.expectedParticipants ?? [])
-                )
-            )
-        }
-
-        var mappedSessions: [Session] = []
-        mappedSessions.reserveCapacity(sessions.count)
-        for (sessionIndex, session) in sessions.enumerated() {
-            if sessionIndex.isMultiple(of: 8) {
-                try checkCaptureState()
-                await Task.yield()
-            }
-
-            var mappedSpeakers: [Speaker] = []
-            mappedSpeakers.reserveCapacity(session.speakers.count)
-            for speaker in session.speakers {
-                mappedSpeakers.append(
-                    Speaker(id: speaker.id, name: speaker.name, source: speaker.source.rawValue)
-                )
-            }
-
-            var mappedTurns: [Turn] = []
-            mappedTurns.reserveCapacity(session.turns.count)
-            for (turnIndex, turn) in session.turns.enumerated() {
-                if turnIndex.isMultiple(of: 256) {
-                    try checkCaptureState()
-                    await Task.yield()
-                }
-                mappedTurns.append(
-                    Turn(
-                        id: turn.id,
-                        speakerID: turn.speakerId,
-                        speakerName: turn.speakerName,
-                        source: turn.source.rawValue,
-                        text: turn.text,
-                        startTime: turn.startTime,
-                        endTime: turn.endTime
-                    )
-                )
-            }
-
-            var mappedSummary: Summary?
-            if let summary = session.summary {
-                var mappedSections: [SummarySection] = []
-                mappedSections.reserveCapacity(summary.sections.count)
-                for (sectionIndex, section) in summary.sections.enumerated() {
-                    if sectionIndex.isMultiple(of: 64) {
-                        try checkCaptureState()
-                        await Task.yield()
-                    }
-                    let kind: SummarySection.Kind
-                    switch section.kind {
-                    case .paragraph: kind = .paragraph
-                    case .bullets: kind = .bullets
-                    case .actionItems: kind = .actionItems
-                    }
-
-                    var mappedActions: [ActionItem] = []
-                    mappedActions.reserveCapacity(section.actionItems.count)
-                    for (actionIndex, item) in section.actionItems.enumerated() {
-                        if actionIndex.isMultiple(of: 256) {
-                            try checkCaptureState()
-                            await Task.yield()
-                        }
-                        mappedActions.append(
-                            ActionItem(
-                                id: item.id,
-                                text: item.text,
-                                assignee: item.assignee,
-                                dueDate: item.dueDate,
-                                done: item.done
-                            )
-                        )
-                    }
-                    mappedSections.append(
-                        SummarySection(
-                            id: section.id,
-                            title: section.title,
-                            kind: kind,
-                            paragraph: section.paragraph,
-                            bullets: section.bullets,
-                            actionItems: mappedActions
-                        )
-                    )
-                }
-                mappedSummary = Summary(title: summary.title, sections: mappedSections)
-            }
-
-            var mappedChapters: [Chapter] = []
-            mappedChapters.reserveCapacity(session.chapters?.count ?? 0)
-            for chapter in session.chapters ?? [] {
-                mappedChapters.append(
-                    Chapter(id: chapter.id, title: chapter.title, startTime: chapter.startTime)
-                )
-            }
-
-            mappedSessions.append(
-                Session(
-                    id: session.id,
-                    title: session.title,
-                    type: session.sessionType.rawValue,
-                    startedAt: session.startedAt,
-                    endedAt: session.endedAt,
-                    duration: session.duration,
-                    notes: session.notes,
-                    speakers: mappedSpeakers,
-                    turns: mappedTurns,
-                    summary: mappedSummary,
-                    chapters: mappedChapters,
-                    talkTime: session.talkTimeStats.map {
-                        TalkTime(speakerName: $0.speakerName, seconds: $0.duration, fraction: $0.fraction)
-                    },
-                    folderID: session.folderId,
-                    isProcessingCompleted: session.isProcessingCompleted,
-                    expectedParticipants: MeetingParticipantMemory.normalizeExpectedParticipants(session.expectedParticipants ?? [])
-                )
-            )
-        }
-        try checkCaptureState()
-        let knownPeople = MeetingParticipantMemory.knownPeople(from: sessions, folders: folders, limit: nil)
-        return MCPMeetingSnapshot(
-            mappedSessions: mappedSessions,
-            mappedFolders: mappedFolders,
-            knownPeople: knownPeople
-        )
-    }
 }
 
 /// Núcleo JSON-RPC/MCP, separado da rede para ser testável sem abrir uma porta.
@@ -495,13 +278,27 @@ nonisolated struct MCPMeetingSnapshot: Sendable {
 /// O contrato é uma allowlist deliberada: reuniões, notas, resumos e transcript. Não serializa
 /// `MeetingSession` diretamente, porque o modelo também contém caminhos de áudio, embeddings,
 /// proveniência de motores e outros detalhes internos que não pertencem ao MCP.
-nonisolated struct MCPProtocolHandler: Sendable {
-    static let preferredProtocolVersion = "2025-11-25"
+/// Nome e versão anunciados no `initialize`. O app usa o padrão (`voiz-local`, versão do bundle); o
+/// servidor de backup se apresenta com a própria identidade.
+public nonisolated struct MCPServerIdentity: Sendable, Equatable {
+    public let name: String
+    public let title: String
+    public let version: String
+
+    public init(name: String, title: String, version: String) {
+        self.name = name
+        self.title = title
+        self.version = version
+    }
+}
+
+public nonisolated struct MCPProtocolHandler: Sendable {
+    public static let preferredProtocolVersion = "2025-11-25"
     /// Teto do envelope JSON-RPC já serializado. O valor cobre respostas usuais com folga, mas
     /// impede que notas ou transcripts excepcionalmente grandes virem uma alocação/resposta sem
     /// limite. O transporte HTTP aplica seus próprios limites de request separadamente.
     static let maximumResponseBytes = 2 * 1_024 * 1_024
-    static let supportedProtocolVersions: Set<String> = [
+    public static let supportedProtocolVersions: Set<String> = [
         "2025-11-25",
         "2025-06-18",
         "2025-03-26"
@@ -509,30 +306,38 @@ nonisolated struct MCPProtocolHandler: Sendable {
 
     private let snapshot: MCPMeetingSnapshot
     private let allowsParticipantUpdates: Bool
+    private let identity: MCPServerIdentity?
 
-    init(snapshot: MCPMeetingSnapshot, allowsParticipantUpdates: Bool = false) {
+    public init(
+        snapshot: MCPMeetingSnapshot,
+        allowsParticipantUpdates: Bool = false,
+        identity: MCPServerIdentity? = nil
+    ) {
         self.snapshot = snapshot
         self.allowsParticipantUpdates = allowsParticipantUpdates
+        self.identity = identity
     }
 
     static func encodeToolSuccess(id: MCPRequestID, value: [String: Any]) -> MCPProtocolResponse {
         MCPProtocolHandler(snapshot: .empty).toolResult(id: id.jsonValue, value: value)
     }
 
-    static func encodeToolError(id: MCPRequestID, message: String) -> MCPProtocolResponse {
+    public static func encodeToolError(id: MCPRequestID, message: String) -> MCPProtocolResponse {
         MCPProtocolHandler(snapshot: .empty).toolError(id: id.jsonValue, message: message)
     }
 
     /// Resolve tudo que não precisa do histórico e identifica somente tool calls reconhecidas.
     /// Esta fase roda fora do MainActor; requests inválidos e tools desconhecidas nunca forçam uma
     /// cópia do arquivo de reuniões.
-    static func preflight(
+    public static func preflight(
         _ data: Data,
-        allowsParticipantUpdates: Bool = false
+        allowsParticipantUpdates: Bool = false,
+        identity: MCPServerIdentity? = nil
     ) -> MCPProtocolPreflight {
         let immediateHandler = MCPProtocolHandler(
             snapshot: .empty,
-            allowsParticipantUpdates: allowsParticipantUpdates
+            allowsParticipantUpdates: allowsParticipantUpdates,
+            identity: identity
         )
         func immediate() -> MCPProtocolPreflight {
             .response(immediateHandler.handle(data))
@@ -582,7 +387,7 @@ nonisolated struct MCPProtocolHandler: Sendable {
         }
     }
 
-    func handle(_ data: Data) -> MCPProtocolResponse {
+    public func handle(_ data: Data) -> MCPProtocolResponse {
         guard !Task.isCancelled else { return .accepted }
         let raw: Any
         do {
@@ -670,9 +475,9 @@ nonisolated struct MCPProtocolHandler: Sendable {
                 "tools": ["listChanged": false]
             ],
             "serverInfo": [
-                "name": "voiz-local",
-                "title": "Voiz Local",
-                "version": appVersion
+                "name": identity?.name ?? "voiz-local",
+                "title": identity?.title ?? "Voiz Local",
+                "version": identity?.version ?? appVersion
             ],
             "instructions": instructions
         ]
@@ -1079,7 +884,7 @@ nonisolated struct MCPProtocolHandler: Sendable {
             guard !cleanedName.isEmpty, cleanedName.count <= 120 else {
                 throw ToolInputError("Each speaker name must be 1 to 120 characters.")
             }
-            guard !MeetingParticipantMemory.isGenericSpeakerLabel(cleanedName) else {
+            guard !MeetingParticipantNames.isGenericSpeakerLabel(cleanedName) else {
                 throw ToolInputError("Speaker names cannot be generic placeholders.")
             }
             mapped[cleanID] = cleanedName
@@ -1109,7 +914,7 @@ nonisolated struct MCPProtocolHandler: Sendable {
             }
             strings.append(trimmed)
         }
-        return MeetingParticipantMemory.normalizeExpectedParticipants(strings)
+        return MeetingParticipantNames.normalizeExpectedParticipants(strings)
     }
 
     // MARK: - DTO allowlist

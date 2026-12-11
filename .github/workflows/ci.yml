@@ -12,7 +12,7 @@ concurrency:
 jobs:
   source-checks:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -30,6 +30,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Sparkle signature verification with synthetic keys
         run: uv run --with cryptography==50.0.1 python -m unittest discover -s scripts/tests -p test_sparkle_distribution.py
+      - name: Backup MCP server (macOS build)
+        run: swift build --package-path mcp-server
       # Full Swift tests and app builds require the contributor's Apple Development
       # identity: VOIZ_DEV_TEAM=YOURTEAM make test dev-build. No production signing
       # secrets are exposed to pull requests; source checks do not claim a full build.
+  mcp-server-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Backup MCP server tests (synthetic data)
+        working-directory: mcp-server
+        run: swift test

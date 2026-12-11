@@ -47,6 +47,8 @@ A transcrição e a identificação de falantes usam modelos locais. O Voiz não
 
 Downloads de modelos, integrações externas e a busca de atualizações também usam rede. O servidor MCP é opcional e restrito ao próprio Mac. As bibliotecas locais permanecem separadas e podem ser consultadas sem uma conta Voiz.
 
+Para consultar as reuniões com o Mac desligado, o [servidor MCP de backup](mcp-server/README.md) roda separado do app, por exemplo numa VPS pessoal, e lê em modo somente leitura o backup remoto que você configurou.
+
 ## Primeiros passos
 
 - **Reuniões:** clique em **Iniciar gravação**. Autorize o microfone e, para captar os participantes de chamadas, a permissão de **Gravação de Tela** indicada pelo macOS. Use **Parar** ao concluir.
