@@ -158,6 +158,10 @@ enum RawClient {
     @Test func runtimeLogsNoSecrets() {
         let error = BackupSourceError.accessDenied(403)
         #expect(ServerRuntime.describe(error) == error.description)
-        #expect(ServerRuntime.describe(CocoaError(.fileNoSuchFile)) == "CocoaError")
+        // Erros desconhecidos viram só o nome do tipo, sem a descrição (que pode citar caminhos).
+        struct UnexpectedFailure: Error, CustomStringConvertible {
+            var description: String { "segredo-que-nao-pode-aparecer" }
+        }
+        #expect(ServerRuntime.describe(UnexpectedFailure()) == "UnexpectedFailure")
     }
 }
