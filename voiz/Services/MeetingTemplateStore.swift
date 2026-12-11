@@ -8,6 +8,7 @@ final class MeetingTemplateStore: ObservableObject {
     @Published private(set) var templates: [MeetingTemplate] = []
 
     private let defaults: UserDefaults
+    private var cancellables = Set<AnyCancellable>()
     private let storageKey = "voiz.meeting.templates"
     private let revisionKey = "voiz.meeting.templates.builtinRevision"
     private let localeKey = "voiz.meeting.templates.builtinLocale"
@@ -25,6 +26,16 @@ final class MeetingTemplateStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        load()
+        if defaults === UserDefaults.standard {
+            NotificationCenter.default.publisher(for: .voizBackupRestored)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.reload() }
+                .store(in: &cancellables)
+        }
+    }
+
+    func reload() {
         load()
     }
 

@@ -92,7 +92,9 @@ struct VoizProfileView: View {
 
 private struct LocalLibrarySettingsView: View {
     @ObservedObject private var library = LocalLibraryRuntime.shared
+    @ObservedObject private var backupCoordinator = CloudBackupCoordinator.shared
     @State private var showsHistory = false
+    @State private var showsCloudRestore = false
     @State private var isExporting = false
     @State private var exportMessage: String?
 
@@ -130,6 +132,16 @@ private struct LocalLibrarySettingsView: View {
                             .buttonStyle(GranolaPillButtonStyle())
                             .disabled(isExporting)
                     }
+                    SettingsDivider()
+                    SettingsRow(
+                        icon: "icloud.and.arrow.down",
+                        title: Text("Backup na nuvem"),
+                        subtitle: cloudBackupSubtitle
+                    ) {
+                        Button("Restaurar…") { showsCloudRestore = true }
+                            .buttonStyle(GranolaPillButtonStyle())
+                            .disabled(isExporting || backupCoordinator.operationState.isBusy)
+                    }
                 }
             }
             Text("As bibliotecas permanecem separadas. Aguarde a gravação, o processamento ou a edição terminar antes de trocar.")
@@ -144,6 +156,14 @@ private struct LocalLibrarySettingsView: View {
             }
         }
         .sheet(isPresented: $showsHistory) { LocalLibraryDataView() }
+        .sheet(isPresented: $showsCloudRestore) { CloudBackupRestoreSheet() }
+    }
+
+    private var cloudBackupSubtitle: Text {
+        if let last = backupCoordinator.configuration.lastSuccessfulBackupAt {
+            return Text(verbatim: "\(backupCoordinator.configuration.activeProvider.shortName) · \(last.formatted(date: .abbreviated, time: .shortened))")
+        }
+        return Text("Configure em Configurações → Backup na nuvem")
     }
 
     private func label(_ item: SyncLibraryContext) -> String {

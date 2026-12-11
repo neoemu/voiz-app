@@ -43,6 +43,18 @@ final class UserProfileStore: ObservableObject {
         try save(updated)
     }
 
+    func applyRestoredProfile(_ restored: VoizUserProfile) throws {
+        var updated = restored
+        if let validName = try? VoizUserProfile.validatedName(restored.displayName) {
+            updated.displayName = validName
+            updated.onboardingVersion = max(updated.onboardingVersion, VoizUserProfile.currentOnboardingVersion)
+        } else if !profile.displayName.isEmpty {
+            updated.displayName = profile.displayName
+            updated.onboardingVersion = max(updated.onboardingVersion, profile.onboardingVersion)
+        }
+        try save(updated)
+    }
+
     private func save(_ updated: VoizUserProfile) throws {
         let data = try JSONEncoder().encode(updated)
         defaults.set(data, forKey: Self.storageKey)

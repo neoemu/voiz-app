@@ -671,4 +671,5 @@ final class SyncLibraryPersistence {
 extension Notification.Name {
     static let voizSyncLocalWrite = Notification.Name("VoizSyncLocalWrite")
     static let voizSyncRemoteApplied = Notification.Name("VoizSyncRemoteApplied")
+    static let voizBackupRestored = Notification.Name("VoizBackupRestored")
 }

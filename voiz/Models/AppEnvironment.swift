@@ -38,6 +38,7 @@ nonisolated struct AppEnvironment: Equatable, Sendable {
     }
 
     var localMCPPort: UInt16 { isDevelopment ? 39_762 : 39_761 }
+    var cloudBackupOAuthPort: UInt16 { isDevelopment ? 43_822 : 43_821 }
     var mcpServerName: String { isDevelopment ? "voiz-dev" : "voiz" }
 
     var buildSourceDescription: String {

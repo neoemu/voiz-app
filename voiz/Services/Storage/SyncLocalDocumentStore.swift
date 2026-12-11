@@ -311,6 +311,171 @@ final class SyncLocalDocumentStore {
         try run("UPDATE conflict_versions SET resolved=1 WHERE entity_key=?", text: [type.rawValue + "/" + id])
     }
 
+    func exportBackupState() throws -> BackupSyncIndexState {
+        var entities: [BackupSyncEntityRecord] = []
+        let entityStmt = try prepare("SELECT entity_key,entity_type,entity_id,document,visibility,revision FROM entities ORDER BY entity_key")
+        defer { sqlite3_finalize(entityStmt) }
+        while true {
+            let code = sqlite3_step(entityStmt)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW else { throw TextHistoryArchiveError.database(code) }
+            entities.append(BackupSyncEntityRecord(
+                entityKey: string(entityStmt, column: 0),
+                entityType: string(entityStmt, column: 1),
+                entityID: string(entityStmt, column: 2),
+                documentData: try blob(entityStmt, column: 3),
+                visibility: string(entityStmt, column: 4),
+                revision: sqlite3_column_int64(entityStmt, 5)
+            ))
+        }
+
+        var tombstones: [BackupSyncTombstoneRecord] = []
+        let tombstoneStmt = try prepare("SELECT entity_key,visibility,revision FROM tombstones ORDER BY entity_key")
+        defer { sqlite3_finalize(tombstoneStmt) }
+        while true {
+            let code = sqlite3_step(tombstoneStmt)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW else { throw TextHistoryArchiveError.database(code) }
+            tombstones.append(BackupSyncTombstoneRecord(
+                entityKey: string(tombstoneStmt, column: 0),
+                visibility: string(tombstoneStmt, column: 1),
+                revision: sqlite3_column_int64(tombstoneStmt, 2)
+            ))
+        }
+
+        var conflicts: [BackupSyncConflictRecord] = []
+        let conflictStmt = try prepare("SELECT entity_key,cursor,payload_sha256,document,resolved FROM conflict_versions ORDER BY entity_key,cursor,payload_sha256")
+        defer { sqlite3_finalize(conflictStmt) }
+        while true {
+            let code = sqlite3_step(conflictStmt)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW else { throw TextHistoryArchiveError.database(code) }
+            conflicts.append(BackupSyncConflictRecord(
+                entityKey: string(conflictStmt, column: 0),
+                cursor: sqlite3_column_int64(conflictStmt, 1),
+                payloadSHA256: string(conflictStmt, column: 2),
+                documentData: try blob(conflictStmt, column: 3),
+                resolved: sqlite3_column_int64(conflictStmt, 4) != 0
+            ))
+        }
+
+        var localTrashChildren: [BackupSyncLocalTrashChildRecord] = []
+        let hasTrashTableStmt = try prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='local_trash_children'")
+        let hasTrashTable = sqlite3_step(hasTrashTableStmt) == SQLITE_ROW
+        sqlite3_finalize(hasTrashTableStmt)
+        if hasTrashTable {
+            let trashStmt = try prepare("SELECT parent,child FROM local_trash_children ORDER BY parent,child")
+            defer { sqlite3_finalize(trashStmt) }
+            while true {
+                let code = sqlite3_step(trashStmt)
+                if code == SQLITE_DONE { break }
+                guard code == SQLITE_ROW else { throw TextHistoryArchiveError.database(code) }
+                localTrashChildren.append(BackupSyncLocalTrashChildRecord(
+                    parent: string(trashStmt, column: 0),
+                    child: string(trashStmt, column: 1)
+                ))
+            }
+        }
+
+        return BackupSyncIndexState(
+            schemaVersion: 1,
+            entities: entities,
+            tombstones: tombstones,
+            conflicts: conflicts,
+            localTrashChildren: localTrashChildren
+        )
+    }
+
+    func importBackupState(_ state: BackupSyncIndexState, replaceExisting: Bool) throws {
+        try transaction {
+            if replaceExisting {
+                try run("DELETE FROM entities")
+                try run("DELETE FROM tombstones")
+                try run("DELETE FROM conflict_versions")
+                let hasTrashTableStmt = try prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='local_trash_children'")
+                let hasTrashTable = sqlite3_step(hasTrashTableStmt) == SQLITE_ROW
+                sqlite3_finalize(hasTrashTableStmt)
+                if hasTrashTable {
+                    try run("DELETE FROM local_trash_children")
+                }
+            }
+
+            for record in state.entities {
+                guard let type = SyncEntityType(rawValue: record.entityType),
+                      let visibility = SyncLocalVisibility(rawValue: record.visibility) else {
+                    throw TextHistoryArchiveError.corruptRecord
+                }
+                let document = try SyncDocument(entityType: type, data: record.documentData)
+                guard document.entityID == record.entityID,
+                      record.entityKey == type.rawValue + "/" + document.entityID else {
+                    throw TextHistoryArchiveError.corruptRecord
+                }
+                let statement = try prepare("""
+                    INSERT INTO entities(entity_key,entity_type,entity_id,document,visibility,revision,parent_id,position)
+                    VALUES(?,?,?,?,?,?,?,?)
+                    ON CONFLICT(entity_key) DO UPDATE SET
+                        document=excluded.document,
+                        visibility=excluded.visibility,
+                        parent_id=excluded.parent_id,
+                        position=excluded.position,
+                        revision=MAX(entities.revision,excluded.revision)
+                    """, text: [record.entityKey, record.entityType, record.entityID])
+                defer { sqlite3_finalize(statement) }
+                try bind(try document.canonicalData(), to: statement, at: 4)
+                try bind(visibility.rawValue, to: statement, at: 5)
+                sqlite3_bind_int64(statement, 6, record.revision)
+                if let parent = document.parentID { try bind(parent, to: statement, at: 7) } else { sqlite3_bind_null(statement, 7) }
+                if let position = document.value.object?["position"]?.integer { sqlite3_bind_int64(statement, 8, position) } else { sqlite3_bind_null(statement, 8) }
+                try finish(statement)
+            }
+
+            for tombstone in state.tombstones {
+                guard let visibility = SyncLocalVisibility(rawValue: tombstone.visibility),
+                      visibility != .visible else {
+                    throw TextHistoryArchiveError.corruptRecord
+                }
+                let statement = try prepare("""
+                    INSERT INTO tombstones(entity_key,visibility,revision) VALUES(?,?,?)
+                    ON CONFLICT(entity_key) DO UPDATE SET
+                        visibility=excluded.visibility,
+                        revision=MAX(tombstones.revision,excluded.revision)
+                    """, text: [tombstone.entityKey, visibility.rawValue])
+                defer { sqlite3_finalize(statement) }
+                sqlite3_bind_int64(statement, 3, tombstone.revision)
+                try finish(statement)
+            }
+
+            for conflict in state.conflicts {
+                let rawType = conflict.entityKey.split(separator: "/").first.map(String.init) ?? ""
+                guard let type = SyncEntityType(rawValue: rawType) else { throw TextHistoryArchiveError.corruptRecord }
+                let doc = try SyncDocument(entityType: type, data: conflict.documentData)
+                let canonical = try doc.canonicalData()
+                let statement = try prepare("""
+                    INSERT INTO conflict_versions(entity_key,cursor,payload_sha256,document,resolved)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(entity_key,cursor,payload_sha256) DO UPDATE SET
+                        document=excluded.document,
+                        resolved=excluded.resolved
+                    """, text: [conflict.entityKey])
+                defer { sqlite3_finalize(statement) }
+                sqlite3_bind_int64(statement, 2, conflict.cursor)
+                try bind(conflict.payloadSHA256, to: statement, at: 3)
+                try bind(canonical, to: statement, at: 4)
+                sqlite3_bind_int64(statement, 5, conflict.resolved ? 1 : 0)
+                try finish(statement)
+            }
+
+            if !state.localTrashChildren.isEmpty {
+                try run("CREATE TABLE IF NOT EXISTS local_trash_children(parent TEXT NOT NULL, child TEXT PRIMARY KEY)")
+                for item in state.localTrashChildren {
+                    try run("INSERT INTO local_trash_children(parent,child) VALUES(?,?) ON CONFLICT(child) DO UPDATE SET parent=excluded.parent",
+                            text: [item.parent, item.child])
+                }
+            }
+        }
+        quotaRevision &+= 1
+    }
+
     /// Local cascade provenance prevents restoring independently deleted children.
     func recordLocalTrashChild(parent: String, child: String) throws {
         try run("CREATE TABLE IF NOT EXISTS local_trash_children(parent TEXT NOT NULL, child TEXT PRIMARY KEY)")
