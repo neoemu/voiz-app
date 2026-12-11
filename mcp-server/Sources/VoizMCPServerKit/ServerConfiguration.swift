@@ -130,7 +130,10 @@ public struct ServerConfiguration: Sendable, Equatable {
                   let secretKey = try secret("VOIZ_BACKUP_S3_SECRET_ACCESS_KEY") else {
                 throw Error(description: "Defina VOIZ_BACKUP_S3_ACCESS_KEY_ID e VOIZ_BACKUP_S3_SECRET_ACCESS_KEY (ou as variantes _FILE). Use uma chave só de leitura.")
             }
-            let prefix = (value("VOIZ_BACKUP_S3_PREFIX") ?? "voiz-backups")
+            // Variável ausente usa o padrão do app; definida e vazia é a raiz do bucket, que o app
+            // também aceita. Mesma normalização de `CloudBackupKeyPath.normalizePrefix`.
+            let rawPrefix = environment["VOIZ_BACKUP_S3_PREFIX"] ?? "voiz-backups"
+            let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
                 .split(separator: "/").filter { !$0.isEmpty && $0 != "." && $0 != ".." }.joined(separator: "/")
             source = .s3(S3Location(
                 endpoint: endpoint,

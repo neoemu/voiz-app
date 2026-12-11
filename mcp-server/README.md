@@ -36,7 +36,7 @@ Tudo fica em memória: o servidor não grava nada em disco nem no bucket.
 | `VOIZ_BACKUP_S3_BUCKET` | | Bucket do backup. |
 | `VOIZ_BACKUP_R2_ACCOUNT_ID` | | Account ID do Cloudflare; monta `https://<id>.r2.cloudflarestorage.com`. |
 | `VOIZ_BACKUP_S3_ENDPOINT` | | Endpoint S3 explícito (https; http só em localhost). Para R2 com jurisdição, use o endpoint mostrado no painel. |
-| `VOIZ_BACKUP_S3_PREFIX` | `voiz-backups` | O mesmo prefixo configurado no app. |
+| `VOIZ_BACKUP_S3_PREFIX` | `voiz-backups` | O mesmo prefixo configurado no app. Definida e vazia, lê da raiz do bucket. |
 | `VOIZ_BACKUP_S3_REGION` | `auto` | Região da assinatura SigV4 (`auto` no R2). |
 | `VOIZ_BACKUP_S3_ACCESS_KEY_ID` e `VOIZ_BACKUP_S3_SECRET_ACCESS_KEY` (ou `_FILE`) | | Credencial só de leitura. |
 

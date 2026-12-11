@@ -234,6 +234,20 @@ enum Requests {
         #expect(!configuration.summary.contains("key-id"))
     }
 
+    @Test func emptyPrefixMeansBucketRoot() throws {
+        let base = [
+            "VOIZ_MCP_TOKEN": token, "VOIZ_BACKUP_S3_BUCKET": "b", "VOIZ_BACKUP_R2_ACCOUNT_ID": "abc",
+            "VOIZ_BACKUP_S3_ACCESS_KEY_ID": "k", "VOIZ_BACKUP_S3_SECRET_ACCESS_KEY": "s",
+        ]
+        func prefix(_ environment: [String: String]) throws -> String? {
+            guard case .s3(let location) = try ServerConfiguration.fromEnvironment(environment).source else { return nil }
+            return location.prefix
+        }
+        #expect(try prefix(base) == "voiz-backups")
+        #expect(try prefix(base.merging(["VOIZ_BACKUP_S3_PREFIX": ""]) { $1 }) == "")
+        #expect(try prefix(base.merging(["VOIZ_BACKUP_S3_PREFIX": " /pessoal/voiz/ "]) { $1 }) == "pessoal/voiz")
+    }
+
     @Test func rejectsWeakTokensAndOpenBindsWithoutAllowedHosts() {
         #expect(throws: ServerConfiguration.Error.self) {
             try ServerConfiguration.fromEnvironment(["VOIZ_MCP_TOKEN": "short", "VOIZ_BACKUP_DIR": "/x"])
