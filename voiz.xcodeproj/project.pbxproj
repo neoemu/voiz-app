@@ -103,7 +103,7 @@
 				Services/MCP/Core/MCPProtocolHandler.swift,
 				Services/MCP/Core/MCPBackupLibrary.swift,
 				Services/MCP/Core/MeetingParticipantNames.swift,
-				Services/MCP/MCPMeetingSnapshot+App.swift,
+				"Services/MCP/MCPMeetingSnapshot+App.swift",
 				Services/ParakeetPTBRWeights.swift,
 				Services/MeetingEchoReconciler.swift,
 				Services/MeetingRecordedAudioBatchReader.swift,
