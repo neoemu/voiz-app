@@ -2,26 +2,26 @@ import Foundation
 
 /// Request HTTP mínimo aceito pelo transporte MCP local. Não há keep-alive nem pipelining: cada
 /// conexão carrega exatamente um request e é fechada após a resposta.
-nonisolated struct MCPHTTPRequest: Sendable {
-    let method: String
-    let path: String
-    let headers: [String: String]
-    let body: Data
+public nonisolated struct MCPHTTPRequest: Sendable {
+    public let method: String
+    public let path: String
+    public let headers: [String: String]
+    public let body: Data
 }
 
-nonisolated struct MCPHTTPFailure: Equatable, Sendable {
-    let status: Int
-    let message: String
-    let extraHeaders: [String: String]
+public nonisolated struct MCPHTTPFailure: Equatable, Sendable {
+    public let status: Int
+    public let message: String
+    public let extraHeaders: [String: String]
 
-    init(status: Int, message: String, extraHeaders: [String: String] = [:]) {
+    public init(status: Int, message: String, extraHeaders: [String: String] = [:]) {
         self.status = status
         self.message = message
         self.extraHeaders = extraHeaders
     }
 }
 
-nonisolated enum MCPHTTPRequestParseResult: Sendable {
+public nonisolated enum MCPHTTPRequestParseResult: Sendable {
     case incomplete
     case request(MCPHTTPRequest)
     case failure(MCPHTTPFailure)
@@ -30,13 +30,13 @@ nonisolated enum MCPHTTPRequestParseResult: Sendable {
 /// Token bucket pequeno e determinístico. O servidor mantém uma instância por capability ativa,
 /// permitindo uma rajada curta de handshake/paginação sem deixar um cliente autenticado ocupar
 /// indefinidamente o processo da UI.
-nonisolated struct MCPTokenBucket: Sendable {
+public nonisolated struct MCPTokenBucket: Sendable {
     private let capacity: Double
     private let refillRatePerSecond: Double
     private var tokens: Double
     private var lastRefill: TimeInterval
 
-    init(capacity: Int, refillRatePerSecond: Double, now: TimeInterval) {
+    public init(capacity: Int, refillRatePerSecond: Double, now: TimeInterval) {
         precondition(capacity > 0 && refillRatePerSecond > 0)
         self.capacity = Double(capacity)
         self.refillRatePerSecond = refillRatePerSecond
@@ -46,7 +46,7 @@ nonisolated struct MCPTokenBucket: Sendable {
 
     /// Consome uma unidade ou devolve quantos segundos faltam para a próxima. O relógio pode
     /// recuar em testes/suspensão sem criar tokens extras.
-    mutating func retryAfter(now: TimeInterval) -> TimeInterval? {
+    public mutating func retryAfter(now: TimeInterval) -> TimeInterval? {
         let elapsed = max(0, now - lastRefill)
         tokens = min(capacity, tokens + elapsed * refillRatePerSecond)
         lastRefill = max(lastRefill, now)
@@ -58,7 +58,7 @@ nonisolated struct MCPTokenBucket: Sendable {
         return nil
     }
 
-    mutating func reset(now: TimeInterval) {
+    public mutating func reset(now: TimeInterval) {
         tokens = capacity
         lastRefill = now
     }
@@ -67,11 +67,11 @@ nonisolated struct MCPTokenBucket: Sendable {
 /// Codec e política de acesso puros, compartilhados pelo listener e pelos testes. Manter esta
 /// camada fora de `NWListener` permite provar que requests de browser, DNS rebinding e tokens
 /// incorretos são recusados sem precisar abrir uma porta em cada teste.
-nonisolated enum MCPHTTPTransport {
-    static let maximumRequestBytes = 262_144
-    static let maximumHeaderBytes = 65_536
+public nonisolated enum MCPHTTPTransport {
+    public static let maximumRequestBytes = 262_144
+    public static let maximumHeaderBytes = 65_536
 
-    static func parseRequest(_ data: Data) -> MCPHTTPRequestParseResult {
+    public static func parseRequest(_ data: Data) -> MCPHTTPRequestParseResult {
         let delimiter = Data([13, 10, 13, 10])
         guard let headerRange = data.range(of: delimiter) else {
             return data.count > maximumHeaderBytes
@@ -190,8 +190,23 @@ nonisolated enum MCPHTTPTransport {
         port: UInt16,
         supportedProtocolVersions: Set<String>
     ) -> MCPHTTPFailure? {
-        let host = request.headers["host"]
-        guard host == "127.0.0.1:\(port)" || host == "127.0.0.1" else {
+        validateRequestPolicy(
+            request,
+            endpointPath: endpointPath,
+            allowedHosts: ["127.0.0.1:\(port)", "127.0.0.1"],
+            supportedProtocolVersions: supportedProtocolVersions
+        )
+    }
+
+    /// Mesma política com uma allowlist explícita de `Host`. O app usa só o loopback; o servidor de
+    /// backup recebe a lista da configuração (por exemplo, o nome da máquina na tailnet).
+    public static func validateRequestPolicy(
+        _ request: MCPHTTPRequest,
+        endpointPath: String,
+        allowedHosts: Set<String>,
+        supportedProtocolVersions: Set<String>
+    ) -> MCPHTTPFailure? {
+        guard let host = request.headers["host"]?.lowercased(), allowedHosts.contains(host) else {
             return MCPHTTPFailure(status: 403, message: "Invalid Host")
         }
         // Um cliente MCP nativo não envia Origin. Rejeitá-lo impede páginas web de transformar o
@@ -224,7 +239,7 @@ nonisolated enum MCPHTTPTransport {
         return nil
     }
 
-    static func validateAuthorization(
+    public static func validateAuthorization(
         _ request: MCPHTTPRequest,
         expectedBearerToken: String
     ) -> MCPHTTPFailure? {
@@ -241,7 +256,7 @@ nonisolated enum MCPHTTPTransport {
         return nil
     }
 
-    static func response(for response: MCPProtocolResponse) -> Data {
+    public static func response(for response: MCPProtocolResponse) -> Data {
         let body = response.body ?? Data()
         var headers: [String: String] = securityHeaders(contentLength: body.count)
         if response.body != nil { headers["Content-Type"] = "application/json" }
@@ -253,7 +268,7 @@ nonisolated enum MCPHTTPTransport {
         )
     }
 
-    static func errorResponse(_ failure: MCPHTTPFailure) -> Data {
+    public static func errorResponse(_ failure: MCPHTTPFailure) -> Data {
         let body = (try? JSONSerialization.data(withJSONObject: ["error": failure.message]))
             ?? Data(#"{"error":"Request failed"}"#.utf8)
         var headers = failure.extraHeaders

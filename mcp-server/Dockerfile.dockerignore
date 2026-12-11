@@ -1,0 +1,6 @@
+# Contexto mínimo: só o núcleo do MCP e o pacote do servidor.
+*
+!voiz/Services/MCP/Core/
+!mcp-server/
+mcp-server/.build/
+mcp-server/**/.env*

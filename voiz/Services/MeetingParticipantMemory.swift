@@ -22,12 +22,6 @@ nonisolated struct MeetingVoiceMatchReport: Equatable, Sendable {
     static let empty = MeetingVoiceMatchReport(strongMatches: [:], hintsBySpeakerID: [:])
 }
 
-nonisolated struct MeetingKnownPerson: Equatable, Sendable {
-    var name: String
-    var meetingCount: Int
-    var hasVoiceProfile: Bool
-}
-
 nonisolated struct MeetingParticipantContext: Equatable, Sendable {
     var userDisplayName: String?
     var meetingTitle: String
@@ -70,32 +64,6 @@ nonisolated enum MeetingParticipantMemory {
     static let minimumStrongSimilarity: Float = 0.84
     static let minimumAmbiguityMargin: Float = 0.05
 
-    private static let exactGenericLabels: Set<String> = [
-        // "Você" across supported locales
-        "voce", "you", "tu", "vous", "du", "あなた", "你",
-        // "Outros na chamada" across supported locales
-        "outros na chamada",
-        "others on the call",
-        "otros en la llamada",
-        "autres participants a l'appel",
-        "andere im anruf",
-        "通話中の他の参加者",
-        "通话中的其他人",
-        // Generic group / unassigned labels
-        "outros", "others", "otros", "autres", "andere",
-        "eles", "them", "ellos",
-        "participantes", "participante",
-        "participants", "participant",
-        "teilnehmende", "teilnehmer", "teilnehmerin",
-        "参加者", "参与者", "参会人", "参会者",
-        "speaker", "falante", "hablante",
-        "intervenant", "intervenante", "locuteur", "locutrice",
-        "sprecher", "sprecherin",
-        "話者", "发言人", "说话人",
-        "desconhecido", "unknown", "desconocido",
-        "inconnu", "inconnue", "unbekannt", "不明", "未知"
-    ]
-
     private static let statusHeaderKeywords: Set<String> = [
         "aceito", "seguindo", "nao respondeu", "sem resposta", "aguardando resposta",
         "recusado", "recusada", "tentativa", "talvez", "desconhecido",
@@ -120,9 +88,7 @@ nonisolated enum MeetingParticipantMemory {
     // MARK: - String Normalization & Copy-Paste Parsing
 
     static func canonicalKey(_ name: String) -> String {
-        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
+        MeetingParticipantNames.canonicalKey(name)
     }
 
     static func firstNameKey(_ name: String) -> String {
@@ -130,22 +96,7 @@ nonisolated enum MeetingParticipantMemory {
     }
 
     static func isGenericSpeakerLabel(_ name: String) -> Bool {
-        let key = name
-            .replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: "‘", with: "'")
-            .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        guard !key.isEmpty else { return true }
-        if exactGenericLabels.contains(key) { return true }
-        if key.range(of: #"^s\d{1,3}$"#, options: .regularExpression) != nil { return true }
-        if key.range(
-            of: #"^(participante|participant|speaker|falante|teilnehmer|teilnehmerin|teilnehmende|sprecher|sprecherin|hablante|intervenant|intervenante|locuteur|locutrice|参加者|話者|参与者|参会人|参会者|发言人|说话人)[\s_-]*\d+$"#,
-            options: .regularExpression
-        ) != nil {
-            return true
-        }
-        return false
+        MeetingParticipantNames.isGenericSpeakerLabel(name)
     }
 
     static func parseExpectedParticipants(from raw: String) -> [String] {
@@ -159,20 +110,7 @@ nonisolated enum MeetingParticipantMemory {
     }
 
     static func normalizeExpectedParticipants(_ names: [String]) -> [String] {
-        var seen: Set<String> = []
-        var result: [String] = []
-        for raw in names {
-            let cleaned = raw
-                .split(whereSeparator: \.isWhitespace)
-                .joined(separator: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cleaned.isEmpty, cleaned.count <= 120 else { continue }
-            guard !isGenericSpeakerLabel(cleaned) else { continue }
-            let key = canonicalKey(cleaned)
-            guard !key.isEmpty, seen.insert(key).inserted else { continue }
-            result.append(cleaned)
-        }
-        return result
+        MeetingParticipantNames.normalizeExpectedParticipants(names)
     }
 
     /// Preserva lista explicitamente vazia (ex.: evento de calendário sem outros convidados)
