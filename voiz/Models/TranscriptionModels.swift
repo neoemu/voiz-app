@@ -720,11 +720,12 @@ nonisolated struct AppSettings: Codable, Equatable {
         static let ladder: [ReasoningEffort] = [.none, .low, .medium, .high, .xhigh, .max]
     }
 
-    /// Catálogo conferido em 25/11/2026; fontes na documentação da OpenAI API.
+    /// Catálogo conferido em 12/12/2026; fontes na documentação da OpenAI API.
     enum TranslationModel: String, CaseIterable, Codable {
         case gpt6Luna = "gpt-6-luna"
         case gpt61Terra = "gpt-6.1-terra"
         case gpt62Sol = "gpt-6.2-sol"
+        case gpt63Astra = "gpt-6.3-astra"
         case gpt62Astra = "gpt-6.2-astra"
         case gpt6Astra = "gpt-6-astra"
         case gpt56Luna = "gpt-5.6-luna"
@@ -736,6 +737,7 @@ nonisolated struct AppSettings: Codable, Equatable {
             case .gpt6Luna: return "GPT-6 Luna"
             case .gpt61Terra: return "GPT-6.1 Terra"
             case .gpt62Sol: return "GPT-6.2 Sol"
+            case .gpt63Astra: return "GPT-6.3 Astra"
             case .gpt62Astra: return "GPT-6.2 Astra"
             case .gpt6Astra: return "GPT-6 Astra"
             case .gpt56Luna: return "GPT-5.6 Luna"
@@ -753,20 +755,21 @@ nonisolated struct AppSettings: Codable, Equatable {
             case .gpt6Luna: return String(localized: "Rápido e econômico")
             case .gpt61Terra: return String(localized: "Equilíbrio entre custo e qualidade")
             case .gpt62Sol: return String(localized: "Mais capaz em tarefas longas")
-            case .gpt62Astra: return String(localized: "Máxima qualidade, mais caro")
-            case .gpt6Astra: return String(localized: "Geração anterior, raciocínio profundo")
+            case .gpt63Astra: return String(localized: "Máxima qualidade, mais caro")
+            case .gpt62Astra, .gpt6Astra: return String(localized: "Geração anterior, raciocínio profundo")
             case .gpt56Luna, .gpt56Terra: return String(localized: "Geração anterior, econômico")
             case .gpt56Sol: return String(localized: "Geração anterior, raciocínio profundo")
             }
         }
 
         /// `xhigh` e `max` ficam expostos nos tiers compatíveis via `/v1/responses` (em
-        /// `chat/completions` a OpenAI não aceita `max`). Os modelos `gpt-6.2-*` e `gpt-6-astra`
-        /// sempre raciocinam e rejeitam `none`.
+        /// `chat/completions` a OpenAI não aceita `max`). Os modelos `gpt-6.3-astra`, `gpt-6.2-*` e
+        /// `gpt-6-astra` sempre raciocinam e rejeitam `none`. O modo persistente do 6.3 Astra
+        /// (`background` + ferramenta `clock`) não se aplica a respostas curtas e fica de fora.
         var supportedReasoningEfforts: [ReasoningEffort] {
             switch self {
             case .gpt6Luna, .gpt61Terra, .gpt56Luna, .gpt56Terra: return ReasoningEffort.ladder
-            case .gpt62Sol, .gpt62Astra, .gpt6Astra: return [.low, .medium, .high, .xhigh, .max]
+            case .gpt63Astra, .gpt62Sol, .gpt62Astra, .gpt6Astra: return [.low, .medium, .high, .xhigh, .max]
             case .gpt56Sol: return [.none, .low, .medium, .high]
             }
         }

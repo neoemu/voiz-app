@@ -57,6 +57,7 @@ struct TranslationServiceTests {
             (.xai, "grok-4.7", "xhigh"),
             (.xai, "grok-4.6", "xhigh"),
             (.xai, "grok-4.3", "xhigh"),
+            (.openai, "gpt-6.3-astra", "max"),
             (.openai, "gpt-6.2-astra", "max"),
             (.openai, "gpt-6.2-sol", "max"),
             (.openai, "gpt-6.1-terra", "max"),
@@ -123,6 +124,7 @@ struct TranslationServiceTests {
         for choice in [
             AppSettings.ModelChoice(provider: .xai, modelId: "grok-4.7"),
             .init(provider: .xai, modelId: "grok-4.6"),
+            .init(provider: .openai, modelId: "gpt-6.3-astra"),
             .init(provider: .openai, modelId: "gpt-6.2-astra"),
             .init(provider: .openai, modelId: "gpt-6.2-sol"),
             .init(provider: .openai, modelId: "gpt-6-astra"),

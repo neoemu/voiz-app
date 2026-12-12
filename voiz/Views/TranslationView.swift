@@ -532,6 +532,7 @@ struct ModelIndicatorBadge: View {
             case .gpt6Luna: return "GPT-6 Luna"
             case .gpt61Terra: return "GPT-6.1 Terra"
             case .gpt62Sol: return "GPT-6.2 Sol"
+            case .gpt63Astra: return "GPT-6.3 Astra"
             case .gpt62Astra: return "GPT-6.2 Astra"
             case .gpt6Astra: return "GPT-6 Astra"
             case .gpt56Luna: return "GPT-5.6 Luna"
