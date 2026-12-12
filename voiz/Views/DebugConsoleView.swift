@@ -110,6 +110,7 @@ struct DebugConsoleSection: View {
         case .gpt6Luna: return "6 Luna"
         case .gpt61Terra: return "6.1 Terra"
         case .gpt62Sol: return "6.2 Sol"
+        case .gpt63Astra: return "6.3 Astra"
         case .gpt62Astra: return "6.2 Astra"
         case .gpt6Astra: return "6 Astra"
         case .gpt56Luna: return "5.6 Luna"
@@ -123,7 +124,7 @@ struct DebugConsoleSection: View {
         case .gpt6Luna, .gpt56Luna: return .blue
         case .gpt61Terra, .gpt56Terra: return .teal
         case .gpt62Sol, .gpt56Sol: return .green
-        case .gpt62Astra, .gpt6Astra: return .purple
+        case .gpt63Astra, .gpt62Astra, .gpt6Astra: return .purple
         }
     }
 }
