@@ -2596,11 +2596,27 @@ struct MeetingReviewActions: View {
     /// de uma exportação NOVA — o botão reabria com a exportação de B em voo,
     /// e um clique criava uma segunda página.
     @State private var notionExportGeneration = 0
+    /// Reunião cujo áudio está sendo salvo agora. Guarda o ID, e não um Bool, porque a busca
+    /// global troca a sessão mantendo esta view: o "Salvando áudio…" só aparece na reunião certa,
+    /// e uma segunda exportação espera a primeira terminar.
+    @State private var exportingAudioSessionID: UUID?
+    @State private var audioExportError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             notionPartialBanner
             actionsRow
+        }
+        .alert(
+            String(localized: "Não foi possível salvar o áudio"),
+            isPresented: Binding(
+                get: { audioExportError != nil },
+                set: { if !$0 { audioExportError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { audioExportError = nil }
+        } message: {
+            Text(audioExportError ?? "")
         }
     }
 
@@ -2751,13 +2767,17 @@ struct MeetingReviewActions: View {
     }
 
     private var exportMenu: some View {
-        Menu {
+        let hasText = hasTextToExport
+        let hasAudio = viewModel.hasRecordedAudio(session)
+        return Menu {
             Button(action: copyFullExport) {
                 Label("Copiar resumo e transcrição", systemImage: "doc.on.doc")
             }
+            .disabled(!hasText)
             Button(action: copyTranscript) {
                 Label("Copiar transcrição", systemImage: "text.alignleft")
             }
+            .disabled(!hasText)
             Divider()
             ShareLink(
                 item: MeetingExporter.markdown(for: session),
@@ -2766,15 +2786,28 @@ struct MeetingReviewActions: View {
             ) {
                 Label("Compartilhar…", systemImage: "envelope")
             }
+            .disabled(!hasText)
             Button(action: beginExport) {
                 Label("Salvar como Markdown…", systemImage: "square.and.arrow.down")
+            }
+            .disabled(!hasText)
+            if hasAudio {
+                Button(action: beginAudioExport) {
+                    Label(
+                        exportingAudioSessionID == session.id
+                            ? String(localized: "Salvando áudio…")
+                            : String(localized: "Salvar áudio…"),
+                        systemImage: "waveform"
+                    )
+                }
+                .disabled(!canExportAudio)
             }
             if NotionCredentialsStore.shared.hasToken {
                 Divider()
                 Button(action: exportToNotion) {
                     Label("Exportar para o Notion", systemImage: "n.square")
                 }
-                .disabled(isNotionExporting)
+                .disabled(isNotionExporting || !hasText)
             }
         } label: {
             VoizMenuPillLabel(title: String(localized: "Exportar"), systemImage: "square.and.arrow.up")
@@ -2783,7 +2816,21 @@ struct MeetingReviewActions: View {
         .buttonStyle(GranolaPillButtonStyle())
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(session.turns.isEmpty && !(session.summary?.hasContent ?? false))
+        // Uma reunião sem transcrição (falhou ou ainda não rodou) ainda pode ter áudio para salvar.
+        .disabled(!hasText && !hasAudio)
+    }
+
+    private var hasTextToExport: Bool {
+        !session.turns.isEmpty || (session.summary?.hasContent ?? false)
+    }
+
+    /// O áudio só sai com a sessão parada: durante a gravação os `.caf` ainda crescem, e o
+    /// processamento pode estar reescrevendo o `microphone-clean.caf` que a exportação lê.
+    private var canExportAudio: Bool {
+        exportingAudioSessionID == nil
+            && viewModel.activeSession?.id != session.id
+            && !viewModel.isProcessing(session)
+            && viewModel.hasRecordedAudio(session)
     }
 
     @ViewBuilder
@@ -2993,6 +3040,53 @@ struct MeetingReviewActions: View {
         // do Menu faz o SwiftUI engolir a apresentação (o .fileExporter nunca abre).
         DispatchQueue.main.async {
             isExporting = true
+        }
+    }
+
+    /// Pergunta onde salvar e só então mixa o áudio. Usa `NSSavePanel`, e não o `.fileExporter`
+    /// do Markdown, porque o `.fileExporter` exige o documento pronto antes de abrir: aqui seria
+    /// mixar uma reunião inteira para o usuário talvez cancelar.
+    private func beginAudioExport() {
+        guard canExportAudio else { return }
+        let sessionID = session.id
+        let sources = MeetingAudioExporter.sourceURLs(
+            for: session,
+            in: viewModel.store.sessionDirectoryURL(for: sessionID)
+        )
+        let fileName = MeetingAudioExporter.suggestedFileName(for: session)
+        // Mesmo motivo do Markdown: abrir o painel no ciclo do clique do Menu atropela o fechamento.
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.mpeg4Audio]
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = fileName
+            guard panel.runModal() == .OK, let destination = panel.url else { return }
+            saveAudio(sessionID: sessionID, sources: sources, to: destination)
+        }
+    }
+
+    private func saveAudio(sessionID: UUID, sources: [URL], to destination: URL) {
+        guard exportingAudioSessionID == nil else { return }
+        exportingAudioSessionID = sessionID
+        Task {
+            defer { exportingAudioSessionID = nil }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    let granted = destination.startAccessingSecurityScopedResource()
+                    defer { if granted { destination.stopAccessingSecurityScopedResource() } }
+                    try MeetingAudioExporter.export(sources: sources, to: destination)
+                }.value
+            } catch let error as MeetingAudioExportError {
+                audioExportError = error.errorDescription
+            } catch {
+                // Erros do AVFoundation/FileManager vêm em termos técnicos e podem citar o caminho
+                // (que leva o título da reunião). No log, só domínio e código.
+                let nsError = error as NSError
+                print("⚠️ Exportar áudio falhou: \(nsError.domain) \(nsError.code)")
+                audioExportError = String(
+                    localized: "O arquivo não foi salvo. A gravação continua intacta no Voiz."
+                )
+            }
         }
     }
 }
