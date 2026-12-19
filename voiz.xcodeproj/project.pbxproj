@@ -106,6 +106,8 @@
 				"Services/MCP/MCPMeetingSnapshot+App.swift",
 				Services/ParakeetPTBRWeights.swift,
 				Services/MeetingEchoReconciler.swift,
+				Services/MeetingAudioExporter.swift,
+				Services/MeetingExporter.swift,
 				Services/MeetingRecordedAudioBatchReader.swift,
 				Services/DiarizationWindowLinker.swift,
 				Services/Transcription/MeetingLiveTranscriber.swift,
