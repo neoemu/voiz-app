@@ -75,6 +75,10 @@ final class MeetingSessionStore: ObservableObject {
         return (try? sync.index.entity(type: .meeting, id: id.uuidString.lowercased())) != nil
     }
 
+    /// Com a biblioteca aberta, `delete` só move a reunião para a Lixeira (restaurável em
+    /// Perfil › Lixeira e conflitos). Sem ela, remove a pasta da reunião, áudios incluídos.
+    var deleteMovesToTrash: Bool { sync != nil }
+
     func delete(_ session: MeetingSession) {
         if let sync {
             do { try sync.trash(type: .meeting, id: session.id); sessions.removeAll { $0.id == session.id }; storageError = nil }

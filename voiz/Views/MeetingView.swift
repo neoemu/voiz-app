@@ -92,6 +92,26 @@ struct MeetingView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Toda exclusão de reunião (menu das listas ou botão da revisão) pede confirmação aqui.
+        // `presenting` entrega a sessão às ações, então a escolha não depende do estado
+        // que o fechamento do alerta limpa.
+        .alert(
+            "Apagar esta reunião?",
+            isPresented: Binding(
+                get: { viewModel.sessionPendingDeletion != nil },
+                set: { if !$0 { viewModel.sessionPendingDeletion = nil } }
+            ),
+            presenting: viewModel.sessionPendingDeletion
+        ) { session in
+            Button("Cancelar", role: .cancel) {}
+            Button("Apagar", role: .destructive) { viewModel.deleteSession(session) }
+        } message: { session in
+            if viewModel.deletedSessionsGoToTrash {
+                Text("“\(session.title)” vai para a Lixeira. Você pode restaurá-la em Perfil › Lixeira e conflitos.")
+            } else {
+                Text("“\(session.title)” será apagada deste Mac, com a transcrição, o resumo e o áudio. Não é possível desfazer.")
+            }
+        }
         .onChange(of: viewModel.activeSession?.id) { previous, current in
             // Quando a gravação termina, cai direto na revisão da sessão recém-finalizada.
             if previous != nil && current == nil {
@@ -1363,7 +1383,7 @@ struct MeetingSessionRow: View {
             action: { onOpen(session.id) },
             isSelected: isSelected,
             onRename: onRename,
-            onDelete: { viewModel.deleteSession(session) },
+            onDelete: { viewModel.requestDeleteSession(session) },
             extraMenu: { AnyView(MeetingMoveToFolderMenu(session: session)) },
             onHoverChange: { hovering in
                 if hovering { onPreview?(session.id) }
@@ -2818,10 +2838,7 @@ struct MeetingReviewActions: View {
     }
 
     private var deleteButton: some View {
-        Button(action: {
-            viewModel.selectSession(session)
-            viewModel.deleteSelectedSession()
-        }) {
+        Button(action: { viewModel.requestDeleteSession(session) }) {
             Label("Apagar", systemImage: "trash")
                 .lineLimit(1)
         }

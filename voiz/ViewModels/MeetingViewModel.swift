@@ -61,6 +61,9 @@ final class MeetingViewModel: ObservableObject {
     /// Pasta aberta na aba Reuniões. Vive no view model (não na view) para a sidebar poder
     /// navegar direto pra uma pasta e destacar a que está aberta, estilo Granola.
     @Published var viewingFolderId: UUID?
+    /// Reunião que o usuário pediu para apagar e ainda não confirmou. A aba Reuniões mostra
+    /// o alerta de confirmação enquanto houver uma; a interface não apaga sem passar por aqui.
+    @Published var sessionPendingDeletion: MeetingSession?
 
     // Sugestão de calendário (Onda 3 — detecção de reunião agendada, on-device)
     @Published var detectedMeeting: DetectedMeeting?
@@ -1768,10 +1771,16 @@ final class MeetingViewModel: ObservableObject {
         return store.sessions.first(where: { $0.id == id }) ?? (selectedSession?.id == id ? selectedSession : nil)
     }
 
-    func deleteSelectedSession() {
-        guard let session = selectedSession, activeSession == nil else { return }
-        deleteSession(session)
+    /// Pede confirmação antes de apagar: a exclusão só acontece pelo alerta da aba Reuniões.
+    /// A gravação ativa não pode ser apagada, então nem chega a pedir.
+    func requestDeleteSession(_ session: MeetingSession) {
+        guard activeSession?.id != session.id else { return }
+        sessionPendingDeletion = session
     }
+
+    /// `true` quando apagar só move a reunião para a Lixeira da biblioteca, de onde dá para
+    /// restaurá-la. Muda o texto da confirmação.
+    var deletedSessionsGoToTrash: Bool { store.deleteMovesToTrash }
 
     /// Apaga uma sessão específica da lista (não permite apagar a gravação ativa).
     func deleteSession(_ session: MeetingSession) {
