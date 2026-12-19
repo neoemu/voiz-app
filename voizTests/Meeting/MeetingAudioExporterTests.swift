@@ -15,7 +15,7 @@ struct MeetingAudioExporterTests {
 
     private static func makeDirectory() throws -> URL {
         let dir = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("voiz-audio-export-\(UUID().uuidString)")
+            .appendingPathComponent("voiz-audio-export-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -114,6 +114,8 @@ struct MeetingAudioExporterTests {
 
         let (samples, _) = try Self.read(destination)
         #expect(Self.rms(samples, from: 0.3, to: 0.7) > 0.1)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(leftovers == ["microphone.caf", "saida.m4a"])
     }
 
     @Test("Sem faixas não cria arquivo nenhum")

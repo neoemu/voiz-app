@@ -5,8 +5,8 @@ import Foundation
 /// microfone e o áudio do sistema mixados numa faixa só: o mesmo que o player da revisão toca.
 ///
 /// Só lê os `.caf` da sessão; nada na pasta da reunião é alterado. O arquivo é escrito primeiro
-/// numa pasta temporária do app e só vai para o destino quando está completo e fechado, para que
-/// uma falha no meio não deixe no lugar escolhido um `.m4a` truncado com cara de inteiro.
+/// numa pasta temporária e só vai para o destino quando está completo e fechado, para que uma
+/// falha no meio não deixe no lugar escolhido um `.m4a` truncado com cara de inteiro.
 enum MeetingAudioExporter {
     /// Extensão do arquivo exportado.
     nonisolated static let fileExtension = "m4a"
@@ -41,19 +41,45 @@ enum MeetingAudioExporter {
         to destination: URL,
         fileManager: FileManager = .default
     ) throws {
-        let temporary = fileManager.temporaryDirectory
-            .appendingPathComponent("voiz-audio-export-\(UUID().uuidString)")
-            .appendingPathExtension(fileExtension)
-        defer { try? fileManager.removeItem(at: temporary) }
+        // Pasta de trabalho no contêiner do app, no mesmo volume da biblioteca.
+        let workspace = fileManager.temporaryDirectory
+            .appendingPathComponent("voiz-audio-export-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workspace) }
 
-        try mix(sources: sources, into: temporary)
-
-        // O painel de salvar já pediu confirmação para substituir. A remoção só acontece depois
-        // de o arquivo novo estar completo, então uma falha na mixagem preserva o antigo.
-        if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.removeItem(at: destination)
+        // A mixagem lê um retrato das faixas, não os arquivos da reunião. "Remover eco" e o
+        // reprocessamento reescrevem o `microphone-clean.caf`, e podem ser disparados enquanto a
+        // exportação roda; com o retrato, o que está sendo lido não muda no meio. No APFS a cópia
+        // é um clone: instantânea e sem ocupar espaço.
+        let snapshot = try sources.enumerated().map { index, source in
+            let copy = workspace.appendingPathComponent("source-\(index)")
+                .appendingPathExtension(source.pathExtension)
+            try fileManager.copyItem(at: source, to: copy)
+            return copy
         }
-        try fileManager.moveItem(at: temporary, to: destination)
+
+        // O arquivo novo nasce, quando o sistema oferece, na pasta de troca do volume do destino,
+        // para a substituição ser uma troca atômica. Senão, fica na pasta de trabalho.
+        let replacementDirectory = try? fileManager.url(
+            for: .itemReplacementDirectory,
+            in: .userDomainMask,
+            appropriateFor: destination,
+            create: true
+        )
+        defer { if let replacementDirectory { try? fileManager.removeItem(at: replacementDirectory) } }
+        let output = (replacementDirectory ?? workspace)
+            .appendingPathComponent("voiz-audio-export")
+            .appendingPathExtension(fileExtension)
+
+        try mix(sources: snapshot, into: output)
+
+        if fileManager.fileExists(atPath: destination.path) {
+            // O painel de salvar já confirmou a substituição. A troca é atômica: se falhar (disco
+            // cheio, volume diferente), o arquivo que estava no destino continua lá, inteiro.
+            _ = try fileManager.replaceItemAt(destination, withItemAt: output)
+        } else {
+            try fileManager.moveItem(at: output, to: destination)
+        }
     }
 
     /// Soma as faixas amostra a amostra e grava AAC mono na taxa das faixas. Faixas de duração
